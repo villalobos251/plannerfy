@@ -111,7 +111,7 @@ interface FinanceContextType {
   updateSettings: (s: Partial<AppSettings>) => void;
   login: (email: string, pass: string) => Promise<boolean>;
   logout: () => Promise<void>;
-  register: (email: string, pass: string, name: string) => Promise<void>;
+  register: (email: string, pass: string, name: string) => Promise<string | undefined>;
 }
 
 const FinanceContext = createContext<FinanceContextType | undefined>(undefined);
@@ -122,7 +122,15 @@ export const useFinance = () => {
   return context;
 };
 
-const generateId = () => Math.random().toString(36).substr(2, 9);
+const generateId = () => {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+    return v.toString(16);
+  });
+};
 
 export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [dataLoaded, setDataLoaded] = useState(false);
@@ -140,27 +148,54 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Load initial data
   useEffect(() => {
+    const loadUserData = async (userId: string) => {
+      try {
+        const [
+          { data: trans },
+          { data: bks },
+          { data: bills },
+          { data: gls },
+          { data: invs },
+          { data: invTrans }
+        ] = await Promise.all([
+          supabase.from('transactions').select('*').eq('user_id', userId),
+          supabase.from('banks').select('*').eq('user_id', userId),
+          supabase.from('fixed_bills').select('*').eq('user_id', userId),
+          supabase.from('goals').select('*').eq('user_id', userId),
+          supabase.from('investments').select('*').eq('user_id', userId),
+          supabase.from('investment_wallet_transactions').select('*').eq('user_id', userId)
+        ]);
+
+        if (trans) setTransactions(trans.map((t: any) => ({ ...t, bankId: t.bank_id, categoryId: t.category_id })));
+        if (bks) setBanks(bks);
+        if (bills) setFixedBills(bills.map((b: any) => ({ ...b, dueDate: b.due_date })));
+        if (gls) setGoals(gls.map((g: any) => ({ ...g, targetAmount: g.target_amount, currentAmount: g.current_amount })));
+        if (invs) setInvestments(invs.map((i: any) => ({ ...i, investedAmount: i.invested_amount, expectedReturn: i.expected_return, actualReturn: i.actual_return })));
+        if (invTrans) {
+          setInvestmentTransactions(invTrans);
+          let bal = 0;
+          invTrans.forEach((t: any) => {
+            if (t.type === 'deposit' || t.type === 'return') bal += t.amount;
+            else if (t.type === 'withdrawal' || t.type === 'investment') bal -= t.amount;
+          });
+          setInvestmentBalance(bal);
+        }
+
+        const localData = localStorage.getItem(`plannerfy_data_${userId}`);
+        if (localData) {
+          const parsed = JSON.parse(localData);
+          if (parsed.settings) setSettings(parsed.settings);
+        }
+      } catch (e) {
+        console.error("Unexpected Supabase load error", e);
+      }
+    };
+
     const loadData = async () => {
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.user) {
         setIsAuthenticated(true);
-        const userId = session.user.id;
-        const localData = localStorage.getItem(`plannerfy_data_${userId}`);
-        if (localData) {
-          try {
-            const parsed = JSON.parse(localData);
-            setTransactions(parsed.transactions || []);
-            setBanks(parsed.banks || []);
-            setFixedBills(parsed.fixedBills || []);
-            setGoals(parsed.goals || []);
-            setInvestments(parsed.investments || []);
-            setInvestmentBalance(parsed.investmentBalance || 0);
-            setInvestmentTransactions(parsed.investmentTransactions || []);
-            if (parsed.settings) setSettings(parsed.settings);
-          } catch (e) {
-            console.error("Local data parse error", e);
-          }
-        }
+        await loadUserData(session.user.id);
       }
       setDataLoaded(true);
     };
@@ -170,32 +205,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (session?.user) {
          setIsAuthenticated(true);
          // When user changes, load their specific data
-         const userId = session.user.id;
-         const localData = localStorage.getItem(`plannerfy_data_${userId}`);
-         if (localData) {
-           try {
-             const parsed = JSON.parse(localData);
-             setTransactions(parsed.transactions || []);
-             setBanks(parsed.banks || []);
-             setFixedBills(parsed.fixedBills || []);
-             setGoals(parsed.goals || []);
-             setInvestments(parsed.investments || []);
-             setInvestmentBalance(parsed.investmentBalance || 0);
-             setInvestmentTransactions(parsed.investmentTransactions || []);
-             if (parsed.settings) setSettings(parsed.settings);
-           } catch (e) {
-             console.error("Local data parse error", e);
-           }
-         } else {
-           // Reset to default if no local data
-           setTransactions([]);
-           setBanks([]);
-           setFixedBills([]);
-           setGoals([]);
-           setInvestments([]);
-           setInvestmentBalance(0);
-           setInvestmentTransactions([]);
-           setSettings({ ...defaultSettings, email: session.user.email || '' });
+         await loadUserData(session.user.id);
+         if (!settings.email) {
+            setSettings(prev => ({ ...prev, email: session.user.email || '' }));
          }
       } else {
          setIsAuthenticated(false);
@@ -222,7 +234,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (!dataLoaded) return;
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.user) {
-        localStorage.setItem(`plannerfy_data_${session.user.id}`, JSON.stringify({
+        const payload = {
           transactions,
           banks,
           fixedBills,
@@ -231,7 +243,16 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
           investmentBalance,
           investmentTransactions,
           settings
-        }));
+        };
+        
+        // Save to local storage for offline/fast access
+        localStorage.setItem(`plannerfy_data_${session.user.id}`, JSON.stringify(payload));
+        
+        // Save to Supabase for cross-device sync
+        const { error } = await supabase.from('user_data').upsert({ user_id: session.user.id, data: payload }, { onConflict: 'user_id' });
+        if (error) {
+          console.error("Supabase save error:", error.message, error.details);
+        }
       }
     };
     saveData();
@@ -267,7 +288,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     
     if (!data.session) {
-       throw new Error("Cadastro Realizado com sucesso. Por favor, verifique sua caixa de entrada e confirme seu e-mail para poder acessar a plataforma!");
+       return "Cadastro realizado com sucesso. Por favor, verifique sua caixa de entrada e confirme seu e-mail para poder acessar a plataforma!";
     }
   };
 
@@ -275,24 +296,34 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setSettings(prev => ({ ...prev, ...s }));
   };
 
-  const addInvestmentTransaction = (t: Omit<InvestmentWalletTransaction, 'id'>) => {
+  const addInvestmentTransaction = async (t: Omit<InvestmentWalletTransaction, 'id'>) => {
     const newTx = { ...t, id: generateId() };
     setInvestmentTransactions(prev => [newTx, ...prev]);
     
-    // Update balance
     if (t.type === 'deposit' || t.type === 'return') {
       setInvestmentBalance(prev => prev + t.amount);
     } else if (t.type === 'withdrawal' || t.type === 'investment') {
       setInvestmentBalance(prev => prev - t.amount);
     }
+
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user) {
+      await supabase.from('investment_wallet_transactions').insert({
+        id: newTx.id,
+        type: newTx.type,
+        amount: newTx.amount,
+        date: newTx.date,
+        description: newTx.description,
+        user_id: session.user.id
+      });
+    }
   };
 
   // Actions
-  const addTransaction = (t: Omit<Transaction, 'id'>) => {
+  const addTransaction = async (t: Omit<Transaction, 'id'>) => {
     const newT = { ...t, id: generateId() };
     setTransactions(prev => [...prev, newT]);
     
-    // Update bank balance automatically
     if (t.bankId) {
       setBanks(prev => prev.map(b => {
         if (b.id === t.bankId) {
@@ -302,15 +333,38 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return b;
       }));
     }
+
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user) {
+      await supabase.from('transactions').insert({
+        id: newT.id, type: newT.type, description: newT.description, amount: newT.amount,
+        date: newT.date, bank_id: newT.bankId, category_id: newT.categoryId, status: newT.status,
+        user_id: session.user.id
+      });
+      if (t.bankId) {
+        const bank = banks.find(b => b.id === t.bankId);
+        if (bank) {
+          const change = t.type === 'income' ? t.amount : (t.type === 'expense' ? -t.amount : 0);
+          await supabase.from('banks').update({ balance: bank.balance + change }).eq('id', t.bankId);
+        }
+      }
+    }
   };
 
-  const updateTransaction = (id: string, t: Partial<Transaction>) => {
+  const updateTransaction = async (id: string, t: Partial<Transaction>) => {
     setTransactions(prev => prev.map(item => item.id === id ? { ...item, ...t } : item));
-    // Complex balance recalculation intentionally skipped for brevity in update, we'll keep it simple
+    const updatePayload: any = {};
+    if (t.type !== undefined) updatePayload.type = t.type;
+    if (t.description !== undefined) updatePayload.description = t.description;
+    if (t.amount !== undefined) updatePayload.amount = t.amount;
+    if (t.date !== undefined) updatePayload.date = t.date;
+    if (t.bankId !== undefined) updatePayload.bank_id = t.bankId;
+    if (t.categoryId !== undefined) updatePayload.category_id = t.categoryId;
+    if (t.status !== undefined) updatePayload.status = t.status;
+    await supabase.from('transactions').update(updatePayload).eq('id', id);
   };
 
-  const deleteTransaction = (id: string) => {
-    // Revert bank balance
+  const deleteTransaction = async (id: string) => {
     const t = transactions.find(tx => tx.id === id);
     if (t && t.bankId) {
       setBanks(prev => prev.map(b => {
@@ -322,23 +376,133 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }));
     }
     setTransactions(prev => prev.filter(item => item.id !== id));
+    await supabase.from('transactions').delete().eq('id', id);
+    if (t && t.bankId) {
+       const bank = banks.find(b => b.id === t.bankId);
+       if (bank) {
+          const change = t.type === 'income' ? -t.amount : (t.type === 'expense' ? t.amount : 0);
+          await supabase.from('banks').update({ balance: bank.balance + change }).eq('id', t.bankId);
+       }
+    }
   };
 
-  const addBank = (b: Omit<Bank, 'id'>) => setBanks(prev => [...prev, { ...b, id: generateId() }]);
-  const updateBank = (id: string, b: Partial<Bank>) => setBanks(prev => prev.map(item => item.id === id ? { ...item, ...b } : item));
-  const deleteBank = (id: string) => setBanks(prev => prev.filter(item => item.id !== id));
+  const addBank = async (b: Omit<Bank, 'id'>) => {
+    const newB = { ...b, id: generateId() };
+    setBanks(prev => [...prev, newB]);
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user) {
+      await supabase.from('banks').insert({
+        id: newB.id,
+        name: newB.name,
+        balance: newB.balance,
+        type: newB.type,
+        user_id: session.user.id
+      });
+    }
+  };
+  const updateBank = async (id: string, b: Partial<Bank>) => {
+    setBanks(prev => prev.map(item => item.id === id ? { ...item, ...b } : item));
+    const payload: any = {};
+    if (b.name !== undefined) payload.name = b.name;
+    if (b.balance !== undefined) payload.balance = b.balance;
+    if (b.type !== undefined) payload.type = b.type;
+    await supabase.from('banks').update(payload).eq('id', id);
+  };
+  const deleteBank = async (id: string) => {
+    setBanks(prev => prev.filter(item => item.id !== id));
+    await supabase.from('banks').delete().eq('id', id);
+  };
 
-  const addFixedBill = (fb: Omit<FixedBill, 'id'>) => setFixedBills(prev => [...prev, { ...fb, id: generateId() }]);
-  const updateFixedBill = (id: string, fb: Partial<FixedBill>) => setFixedBills(prev => prev.map(item => item.id === id ? { ...item, ...fb } : item));
-  const deleteFixedBill = (id: string) => setFixedBills(prev => prev.filter(item => item.id !== id));
+  const addFixedBill = async (fb: Omit<FixedBill, 'id'>) => {
+    const newFb = { ...fb, id: generateId() };
+    setFixedBills(prev => [...prev, newFb]);
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user) {
+      await supabase.from('fixed_bills').insert({
+        id: newFb.id,
+        name: newFb.name,
+        amount: newFb.amount,
+        due_date: newFb.dueDate,
+        status: newFb.status,
+        user_id: session.user.id
+      });
+    }
+  };
+  const updateFixedBill = async (id: string, fb: Partial<FixedBill>) => {
+    setFixedBills(prev => prev.map(item => item.id === id ? { ...item, ...fb } : item));
+    const updatePayload: any = {};
+    if (fb.name !== undefined) updatePayload.name = fb.name;
+    if (fb.amount !== undefined) updatePayload.amount = fb.amount;
+    if (fb.status !== undefined) updatePayload.status = fb.status;
+    if (fb.dueDate !== undefined) updatePayload.due_date = fb.dueDate;
+    await supabase.from('fixed_bills').update(updatePayload).eq('id', id);
+  };
+  const deleteFixedBill = async (id: string) => {
+    setFixedBills(prev => prev.filter(item => item.id !== id));
+    await supabase.from('fixed_bills').delete().eq('id', id);
+  };
 
-  const addGoal = (g: Omit<Goal, 'id'>) => setGoals(prev => [...prev, { ...g, id: generateId() }]);
-  const updateGoal = (id: string, g: Partial<Goal>) => setGoals(prev => prev.map(item => item.id === id ? { ...item, ...g } : item));
-  const deleteGoal = (id: string) => setGoals(prev => prev.filter(item => item.id !== id));
+  const addGoal = async (g: Omit<Goal, 'id'>) => {
+    const newG = { ...g, id: generateId() };
+    setGoals(prev => [...prev, newG]);
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user) {
+      await supabase.from('goals').insert({
+        id: newG.id,
+        name: newG.name,
+        target_amount: newG.targetAmount,
+        current_amount: newG.currentAmount,
+        deadline: newG.deadline,
+        user_id: session.user.id
+      });
+    }
+  };
+  const updateGoal = async (id: string, g: Partial<Goal>) => {
+    setGoals(prev => prev.map(item => item.id === id ? { ...item, ...g } : item));
+    const updatePayload: any = {};
+    if (g.name !== undefined) updatePayload.name = g.name;
+    if (g.deadline !== undefined) updatePayload.deadline = g.deadline;
+    if (g.targetAmount !== undefined) updatePayload.target_amount = g.targetAmount;
+    if (g.currentAmount !== undefined) updatePayload.current_amount = g.currentAmount;
+    await supabase.from('goals').update(updatePayload).eq('id', id);
+  };
+  const deleteGoal = async (id: string) => {
+    setGoals(prev => prev.filter(item => item.id !== id));
+    await supabase.from('goals').delete().eq('id', id);
+  };
 
-  const addInvestment = (inv: Omit<Investment, 'id'>) => setInvestments(prev => [...prev, { ...inv, id: generateId() }]);
-  const updateInvestment = (id: string, inv: Partial<Investment>) => setInvestments(prev => prev.map(item => item.id === id ? { ...item, ...inv } : item));
-  const deleteInvestment = (id: string) => setInvestments(prev => prev.filter(item => item.id !== id));
+  const addInvestment = async (inv: Omit<Investment, 'id'>) => {
+    const newInv = { ...inv, id: generateId() };
+    setInvestments(prev => [...prev, newInv]);
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user) {
+      await supabase.from('investments').insert({
+        id: newInv.id,
+        name: newInv.name,
+        invested_amount: newInv.investedAmount,
+        expected_return: newInv.expectedReturn,
+        actual_return: newInv.actualReturn,
+        notes: newInv.notes,
+        date: newInv.date,
+        user_id: session.user.id
+      });
+    }
+  };
+  const updateInvestment = async (id: string, inv: Partial<Investment>) => {
+    setInvestments(prev => prev.map(item => item.id === id ? { ...item, ...inv } : item));
+    const updatePayload: any = {};
+    if (inv.name !== undefined) updatePayload.name = inv.name;
+    if (inv.notes !== undefined) updatePayload.notes = inv.notes;
+    if (inv.date !== undefined) updatePayload.date = inv.date;
+    if (inv.investedAmount !== undefined) updatePayload.invested_amount = inv.investedAmount;
+    if (inv.expectedReturn !== undefined) updatePayload.expected_return = inv.expectedReturn;
+    if (inv.actualReturn !== undefined) updatePayload.actual_return = inv.actualReturn;
+    await supabase.from('investments').update(updatePayload).eq('id', id);
+  };
+  const deleteInvestment = async (id: string) => {
+    setInvestments(prev => prev.filter(item => item.id !== id));
+    await supabase.from('investments').delete().eq('id', id);
+  };
 
   return (
     <FinanceContext.Provider value={{

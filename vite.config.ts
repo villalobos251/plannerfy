@@ -6,7 +6,7 @@ import {defineConfig} from 'vite';
 const mockFetchPlugin = {
   name: 'mock-fetch',
   resolveId(id) {
-    if (id.includes('cross-fetch') || id.includes('node-fetch') || id.includes('whatwg-fetch')) {
+    if (id.includes('cross-fetch') || id.includes('node-fetch') || id.includes('whatwg-fetch') || id.includes('formdata-polyfill')) {
       return '\0mock-fetch';
     }
   },
@@ -17,6 +17,7 @@ const mockFetchPlugin = {
         export const Headers = window.Headers;
         export const Request = window.Request;
         export const Response = window.Response;
+        export const FormData = window.FormData;
         export default fetch;
       `;
     }

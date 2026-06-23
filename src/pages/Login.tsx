@@ -22,6 +22,7 @@ export default function Login() {
   const [registerPassword, setRegisterPassword] = useState('');
   const [registerConfirmPassword, setRegisterConfirmPassword] = useState('');
   const [registerError, setRegisterError] = useState('');
+  const [registerSuccessMsg, setRegisterSuccessMsg] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -36,6 +37,7 @@ export default function Login() {
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setRegisterError('');
+    setRegisterSuccessMsg('');
 
     if (registerPassword !== registerConfirmPassword) {
       setRegisterError('As senhas não coincidem.');
@@ -47,7 +49,14 @@ export default function Login() {
     }
 
     try {
-      await register(registerEmail, registerPassword, registerName);
+      const res = await register(registerEmail, registerPassword, registerName);
+      if (res) {
+        setRegisterSuccessMsg(res);
+        setRegisterEmail('');
+        setRegisterPassword('');
+        setRegisterConfirmPassword('');
+        setRegisterName('');
+      }
     } catch (err: any) {
       setRegisterError(err.message || 'Erro ao registrar.');
     }
@@ -263,6 +272,13 @@ export default function Login() {
                 <div className="mb-6 bg-red-500/10 text-red-400 p-4 rounded-xl border border-red-500/20 flex items-center gap-3 text-sm">
                   <AlertCircle size={20} className="shrink-0" />
                   <span>{registerError}</span>
+                </div>
+              )}
+              
+              {registerSuccessMsg && (
+                <div className="mb-6 bg-teal-500/10 text-teal-400 p-4 rounded-xl border border-teal-500/20 flex items-center gap-3 text-sm">
+                  <CheckCircle2 size={20} className="shrink-0" />
+                  <span>{registerSuccessMsg}</span>
                 </div>
               )}
 

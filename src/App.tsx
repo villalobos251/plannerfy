@@ -349,7 +349,7 @@ function TransactionModal() {
 }
 
 function MainApp() {
-  const { isAuthenticated } = useFinance();
+  const { isAuthenticated, setIsTransactionModalOpen } = useFinance();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   if (!isAuthenticated) {
@@ -375,7 +375,7 @@ function MainApp() {
 
         <div className="flex-1 flex flex-col min-w-0">
           <Header onMenuClick={() => setIsMobileMenuOpen(true)} />
-          <main className="flex-1 overflow-auto">
+          <main className="flex-1 overflow-auto relative">
             <Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/bancos" element={<Bancos />} />
@@ -390,6 +390,14 @@ function MainApp() {
             </Routes>
           </main>
         </div>
+        
+        {/* Floating Action Button for Mobile */}
+        <button 
+          onClick={() => setIsTransactionModalOpen(true)}
+          className="md:hidden fixed bottom-6 right-6 w-14 h-14 bg-teal-500 text-slate-900 rounded-full shadow-lg shadow-teal-500/30 flex items-center justify-center z-30 hover:bg-teal-400 transition-transform active:scale-95"
+        >
+          <Plus size={28} strokeWidth={2.5} />
+        </button>
       </div>
     </Router>
   );

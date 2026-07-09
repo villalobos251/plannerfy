@@ -3,7 +3,7 @@ import { useFinance, Investment } from '../contexts/FinanceContext';
 import { TrendingUp, Plus, Minus, Trash2, Edit2, Percent, History, Wallet } from 'lucide-react';
 
 export default function Investir() {
-  const { investments, addInvestment, updateInvestment, deleteInvestment, investmentBalance, investmentTransactions, addInvestmentTransaction } = useFinance();
+  const { investments, banks, addInvestment, updateInvestment, deleteInvestment, investmentBalance, investmentTransactions, addInvestmentTransaction, addTransaction } = useFinance();
   const [activeTab, setActiveTab] = useState<'investimentos' | 'extrato'>('investimentos');
   const [isAdding, setIsAdding] = useState(false);
   const [formData, setFormData] = useState({ name: '', investedAmount: '', expectedReturn: '', actualReturn: '', notes: '', date: '' });
@@ -13,6 +13,13 @@ export default function Investir() {
 
   const [walletModalType, setWalletModalType] = useState<'deposit' | 'withdrawal' | null>(null);
   const [walletAmount, setWalletAmount] = useState('');
+  const [walletBankId, setWalletBankId] = useState('');
+
+  React.useEffect(() => {
+    if (walletModalType && !walletBankId && banks.length > 0) {
+      setWalletBankId(banks[0].id);
+    }
+  }, [walletModalType, banks, walletBankId]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,7 +137,20 @@ export default function Investir() {
       description: walletModalType === 'deposit' ? 'Depósito em Carteira' : 'Retirada da Carteira'
     });
 
+    if (walletBankId) {
+      addTransaction({
+        type: walletModalType === 'deposit' ? 'expense' : 'income',
+        description: walletModalType === 'deposit' ? 'Depósito na Carteira de Investimentos' : 'Retirada da Carteira de Investimentos',
+        amount: finalAmt,
+        date: new Date().toISOString().split('T')[0],
+        bankId: walletBankId,
+        categoryId: 'investimentos',
+        status: 'paid'
+      });
+    }
     setWalletModalType(null);
+    setWalletAmount('');
+    setWalletBankId('');
     setWalletAmount('');
   };
 
@@ -148,7 +168,7 @@ export default function Investir() {
   const allHistoryEntries = [...walletEntries, ...historyEntries].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
   return (
-    <div className="p-4 md:p-8 max-w-6xl mx-auto space-y-6">
+    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8">
       <div className="bg-gradient-to-br from-[#20263a] to-[#1a1f33] p-6 rounded-2xl border border-slate-700/50 shadow-lg mb-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative overflow-hidden">
         <div className="absolute top-0 right-0 w-64 h-64 bg-teal-500/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2"></div>
         <div className="relative z-10 flex items-center gap-4">
@@ -193,6 +213,18 @@ export default function Investir() {
                   const val = e.target.value.replace(/[^0-9.,]/g, '');
                   setWalletAmount(val)
                 }} className="w-full bg-[#181d2f] border border-slate-700/50 rounded-lg p-3 text-2xl text-slate-100 outline-none focus:border-teal-400" placeholder="0,00" />
+              </div>
+              <div>
+                <label className="block text-sm text-slate-400 mb-1">Conta para {walletModalType === 'deposit' ? 'Saída' : 'Entrada'}</label>
+                <select 
+                  required
+                  value={walletBankId}
+                  onChange={e => setWalletBankId(e.target.value)}
+                  className="w-full bg-[#181d2f] border border-slate-700/50 rounded-lg p-3 text-slate-200 outline-none focus:border-teal-400"
+                >
+                  <option value="" disabled>Selecione a conta</option>
+                  {banks.map(b => <option key={b.id} value={b.id}>{b.name} (R$ {b.balance.toFixed(2)})</option>)}
+                </select>
               </div>
             </div>
             <div className="bg-[#181d2f] p-4 flex justify-end gap-3 border-t border-slate-700/50">

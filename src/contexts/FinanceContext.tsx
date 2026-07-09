@@ -28,6 +28,8 @@ export interface FixedBill {
   amount: number;
   dueDate: string;
   status: 'paid' | 'pending';
+  installments?: number | null;
+  currentInstallment?: number | null;
 }
 
 export interface GoalHistoryEntry {
@@ -168,7 +170,32 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
         if (trans) setTransactions(trans.map((t: any) => ({ ...t, bankId: t.bank_id, categoryId: t.category_id })));
         if (bks) setBanks(bks);
-        if (bills) setFixedBills(bills.map((b: any) => ({ ...b, dueDate: b.due_date })));
+        if (bills) {
+          setFixedBills(bills.map((b: any) => {
+            let name = b.name;
+            let installments = undefined;
+            let currentInstallment = undefined;
+            if (name && name.includes('|||')) {
+              const parts = name.split('|||');
+              name = parts[0];
+              installments = Number(parts[1]);
+              currentInstallment = Number(parts[2]);
+            }
+            
+            let parsedDueDate = b.due_date;
+            if (parsedDueDate && parsedDueDate.includes('-')) {
+              parsedDueDate = parseInt(parsedDueDate.split('-')[2], 10).toString();
+            }
+
+            return {
+              ...b,
+              name,
+              dueDate: parsedDueDate || b.due_date,
+              installments: installments || b.installments,
+              currentInstallment: currentInstallment || b.current_installment
+            };
+          }));
+        }
         if (gls) setGoals(gls.map((g: any) => ({ ...g, targetAmount: g.target_amount, currentAmount: g.current_amount })));
         if (invs) setInvestments(invs.map((i: any) => ({ ...i, investedAmount: i.invested_amount, expectedReturn: i.expected_return, actualReturn: i.actual_return })));
         if (invTrans) {
@@ -223,8 +250,17 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
     });
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        loadData();
+      }
+    };
+    
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     return () => {
       authListener.subscription.unsubscribe();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 
@@ -418,24 +454,39 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setFixedBills(prev => [...prev, newFb]);
     const { data: { session } } = await supabase.auth.getSession();
     if (session?.user) {
-      await supabase.from('fixed_bills').insert({
+      const dbName = newFb.installments ? `${newFb.name}|||${newFb.installments}|||${newFb.currentInstallment || 1}` : newFb.name;
+      const day = String(newFb.dueDate).padStart(2, '0');
+      const dummyDate = `2000-01-${day}`;
+      const { error } = await supabase.from('fixed_bills').insert({
         id: newFb.id,
-        name: newFb.name,
+        name: dbName,
         amount: newFb.amount,
-        due_date: newFb.dueDate,
+        due_date: dummyDate,
         status: newFb.status,
         user_id: session.user.id
       });
+      if (error) console.log('Error inserting fixed bill:', error);
     }
   };
   const updateFixedBill = async (id: string, fb: Partial<FixedBill>) => {
-    setFixedBills(prev => prev.map(item => item.id === id ? { ...item, ...fb } : item));
-    const updatePayload: any = {};
-    if (fb.name !== undefined) updatePayload.name = fb.name;
-    if (fb.amount !== undefined) updatePayload.amount = fb.amount;
-    if (fb.status !== undefined) updatePayload.status = fb.status;
-    if (fb.dueDate !== undefined) updatePayload.due_date = fb.dueDate;
-    await supabase.from('fixed_bills').update(updatePayload).eq('id', id);
+    setFixedBills(prev => {
+      const next = prev.map(item => item.id === id ? { ...item, ...fb } : item);
+      const updatedFb = next.find(item => item.id === id);
+      if (updatedFb) {
+        const updatePayload: any = {};
+        updatePayload.name = updatedFb.installments ? `${updatedFb.name}|||${updatedFb.installments}|||${updatedFb.currentInstallment || 1}` : updatedFb.name;
+        if (fb.amount !== undefined) updatePayload.amount = fb.amount;
+        if (fb.status !== undefined) updatePayload.status = fb.status;
+        if (fb.dueDate !== undefined) {
+          const day = String(fb.dueDate).padStart(2, '0');
+          updatePayload.due_date = `2000-01-${day}`;
+        }
+        supabase.from('fixed_bills').update(updatePayload).eq('id', id).then(({error}) => {
+          if (error) console.log('Error updating fixed bill:', error);
+        });
+      }
+      return next;
+    });
   };
   const deleteFixedBill = async (id: string) => {
     setFixedBills(prev => prev.filter(item => item.id !== id));

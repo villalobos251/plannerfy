@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom';
+import React, { useState, useEffect, useMemo } from 'react';
+import { HashRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom';
 import { 
   Home, 
   Landmark, 
@@ -107,7 +107,7 @@ function Sidebar({ isMobile, onClose }: { isMobile?: boolean, onClose?: () => vo
 
       {/* Bottom Area: New Transaction + Logout */}
       <div className="absolute bottom-0 left-0 right-0 p-4 bg-[#181d2f] border-t border-slate-700/50 space-y-3">
-        <button onClick={() => { setIsTransactionModalOpen(true); handleNavClick(); }} className="w-full flex items-center justify-center gap-2 bg-teal-500 hover:bg-teal-400 text-[#0f172a] font-semibold py-3 px-4 rounded-xl transition-colors shadow-lg shadow-teal-500/20">
+        <button onClick={() => { setIsTransactionModalOpen(true); handleNavClick(); }} className="w-full hidden md:flex items-center justify-center gap-2 bg-teal-500 hover:bg-teal-400 text-[#0f172a] font-semibold py-3 px-4 rounded-xl transition-colors shadow-lg shadow-teal-500/20">
           <Plus size={20} strokeWidth={2.5} />
           Nova Transação
         </button>
@@ -126,12 +126,72 @@ function Header({ onMenuClick }: { onMenuClick: () => void }) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [hasNew, setHasNew] = useState(true);
 
-  const [notifications, setNotifications] = useState([
-    { id: 1, title: 'Mensagem Motivacional', text: 'Pequenos progressos todos os dias adicionam grandes resultados!', time: 'Agora' },
-    { id: 2, title: 'Mensagem Motivacional', text: 'Você está no controle do seu futuro financeiro.', time: '2h atrás' }
-  ]);
+  const messageOfTheDay = useMemo(() => {
+    const messages = [
+      "Quem controla o dinheiro hoje conquista a liberdade amanhã.",
+      "Cada real economizado é um passo a mais rumo aos seus sonhos.",
+      "Riqueza não é quanto você ganha, mas quanto consegue preservar e fazer crescer.",
+      "Pequenas escolhas financeiras inteligentes feitas todos os dias criam grandes resultados no futuro.",
+      "Não trabalhe apenas pelo dinheiro; faça o dinheiro trabalhar por você.",
+      "Seu futuro financeiro depende das decisões que você toma hoje.",
+      "Antes de comprar por impulso, pergunte-se: isso me aproxima ou me afasta dos meus objetivos?",
+      "Disciplina financeira vale mais do que um salário alto sem planejamento.",
+      "Todo grande patrimônio começou com uma decisão de cuidar melhor do próprio dinheiro.",
+      "Investir em conhecimento financeiro é um dos investimentos com maior retorno para a vida.",
+      "Cada centavo tem um destino. Decida você para onde ele vai, antes que ele desapareça.",
+      "A liberdade financeira nasce do hábito de planejar, economizar e investir com consistência.",
+      "O sucesso financeiro não acontece por sorte, mas por disciplina e constância.",
+      "Não importa o tamanho da sua renda. O importante é aprender a administrá-la com sabedoria.",
+      "Quem tem controle sobre suas finanças dorme mais tranquilo e vive com mais segurança.",
+      "Poupar hoje é agradecer a si mesmo no futuro.",
+      "Grandes sonhos precisam de um grande planejamento financeiro para se tornarem realidade.",
+      "A melhor hora para organizar sua vida financeira foi ontem. A segunda melhor é hoje.",
+      "Dinheiro é uma ferramenta. Quando bem administrado, ele abre portas para oportunidades e realizações.",
+      "Comece com o que você tem, seja consistente e veja seu patrimônio crescer um passo de cada vez."
+    ];
+    const today = new Date();
+    const dayOfYear = Math.floor((today.getTime() - new Date(today.getFullYear(), 0, 0).getTime()) / 1000 / 60 / 60 / 24);
+    return messages[dayOfYear % messages.length];
+  }, []);
 
-  const removeNotification = (id: number) => {
+  const [notifications, setNotifications] = useState(() => {
+    const today = new Date().toDateString();
+    const dismissedToday = localStorage.getItem('motivational_dismissed') === today;
+    if (dismissedToday) {
+      return [];
+    }
+    return [
+      { id: 'motivational', title: 'Mensagem Motivacional', text: messageOfTheDay, time: 'Hoje' }
+    ];
+  });
+
+  const { fixedBills, banks, addTransaction } = useFinance();
+
+  useEffect(() => {
+    const currentDay = new Date().getDate().toString();
+    const dueBills = fixedBills.filter(b => b.status === 'pending' && b.dueDate === currentDay);
+    
+    setNotifications(prev => {
+      let updated = [...prev];
+      dueBills.forEach(bill => {
+        const notifId = `due-${bill.id}`;
+        if (!updated.find(n => n.id === notifId)) {
+          updated.unshift({
+            id: notifId,
+            title: 'Vencimento Hoje!',
+            text: `A conta "${bill.name}" vence hoje. Não esqueça de pagar!`,
+            time: 'Hoje'
+          });
+        }
+      });
+      return updated;
+    });
+  }, [fixedBills]);
+
+  const removeNotification = (id: string) => {
+    if (id === 'motivational') {
+      localStorage.setItem('motivational_dismissed', new Date().toDateString());
+    }
     setNotifications(prev => prev.filter(n => n.id !== id));
   };
 
@@ -159,7 +219,7 @@ function Header({ onMenuClick }: { onMenuClick: () => void }) {
           </button>
           
           {showNotifications && (
-            <div className="absolute right-0 mt-4 w-80 bg-[#20263a] border border-slate-700/50 rounded-2xl shadow-xl shadow-black/50 overflow-hidden z-50">
+            <div className="absolute -right-12 sm:right-0 mt-4 w-[85vw] sm:w-80 max-w-[320px] bg-[#20263a] border border-slate-700/50 rounded-2xl shadow-xl shadow-black/50 overflow-hidden z-50">
               <div className="p-4 border-b border-slate-700/50 bg-[#1f263c]">
                 <h3 className="font-bold text-slate-100 flex items-center gap-2">
                   <MessageCircleHeart size={18} className="text-pink-400" />
@@ -178,7 +238,7 @@ function Header({ onMenuClick }: { onMenuClick: () => void }) {
                         <X size={16} />
                       </button>
                       <p className="text-xs font-semibold text-teal-400 mb-1 pr-6">{n.title}</p>
-                      <p className="text-sm text-slate-200 leading-relaxed">"{n.text}"</p>
+                      <p className="text-sm text-slate-200 leading-relaxed break-words whitespace-pre-wrap">"{n.text}"</p>
                       <p className="text-xs text-slate-500 mt-2 text-right">{n.time}</p>
                     </div>
                   ))
@@ -318,19 +378,47 @@ function TransactionModal() {
               />
             </div>
             <div>
-              <label className="block text-sm text-slate-400 mb-1">Conta/Banco</label>
+              <label className="block text-sm text-slate-400 mb-1">Categoria</label>
               <select 
-                required
-                value={formData.bankId}
-                onChange={e => setFormData({...formData, bankId: e.target.value})}
+                value={formData.categoryId}
+                onChange={e => setFormData({...formData, categoryId: e.target.value})}
                 className="w-full bg-[#181d2f] border border-slate-700/50 rounded-lg p-2.5 text-slate-200 outline-none focus:border-teal-400"
               >
-                {banks.length === 0 ? <option value="">Cadastre um banco</option> : null}
-                {banks.map(b => (
-                  <option key={b.id} value={b.id}>{b.name}</option>
-                ))}
+                <option value="geral">Geral</option>
+                {formData.type === 'expense' && (
+                  <>
+                    <option value="supermercado">Supermercado</option>
+                    <option value="investimentos">Investimentos</option>
+                    <option value="transporte">Transporte</option>
+                    <option value="contas_fixas">Contas Fixas</option>
+                    <option value="alimentacao">Alimentação</option>
+                    <option value="lazer">Lazer</option>
+                  </>
+                )}
+                {formData.type === 'income' && (
+                  <>
+                    <option value="salario">Salário</option>
+                    <option value="rendimentos">Rendimentos</option>
+                    <option value="vendas">Vendas</option>
+                    <option value="servicos">Serviços</option>
+                  </>
+                )}
               </select>
             </div>
+          </div>
+          <div>
+            <label className="block text-sm text-slate-400 mb-1">Conta/Banco</label>
+            <select 
+              required
+              value={formData.bankId}
+              onChange={e => setFormData({...formData, bankId: e.target.value})}
+              className="w-full bg-[#181d2f] border border-slate-700/50 rounded-lg p-2.5 text-slate-200 outline-none focus:border-teal-400"
+            >
+              {banks.length === 0 ? <option value="">Cadastre um banco</option> : null}
+              {banks.map(b => (
+                <option key={b.id} value={b.id}>{b.name}</option>
+              ))}
+            </select>
           </div>
 
           <div className="pt-4">
@@ -344,6 +432,26 @@ function TransactionModal() {
           </div>
         </form>
       </div>
+    </div>
+  );
+}
+
+
+
+
+function FloatingActionButton() {
+  const { setIsTransactionModalOpen } = useFinance();
+  const location = useLocation();
+  const isDashboard = location.pathname === '/';
+
+  return (
+    <div className="md:hidden fixed bottom-6 left-0 right-0 flex justify-center z-30 pointer-events-none">
+      <button 
+        onClick={() => setIsTransactionModalOpen(true)}
+        className={"pointer-events-auto w-14 h-14 bg-teal-500 text-slate-900 rounded-full shadow-lg shadow-teal-500/30 flex items-center justify-center hover:bg-teal-400 transition-transform active:scale-95 " + (isDashboard ? "animate-subtle-pulse" : "")}
+      >
+        <Plus size={28} strokeWidth={2.5} />
+      </button>
     </div>
   );
 }
@@ -392,12 +500,7 @@ function MainApp() {
         </div>
         
         {/* Floating Action Button for Mobile */}
-        <button 
-          onClick={() => setIsTransactionModalOpen(true)}
-          className="md:hidden fixed bottom-6 right-6 w-14 h-14 bg-teal-500 text-slate-900 rounded-full shadow-lg shadow-teal-500/30 flex items-center justify-center z-30 hover:bg-teal-400 transition-transform active:scale-95"
-        >
-          <Plus size={28} strokeWidth={2.5} />
-        </button>
+        <FloatingActionButton />
       </div>
     </Router>
   );

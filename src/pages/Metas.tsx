@@ -3,13 +3,20 @@ import { useFinance, Goal } from '../contexts/FinanceContext';
 import { Plus, Target, Trash2, Edit2, TrendingUp, History } from 'lucide-react';
 
 export default function Metas() {
-  const { goals, addGoal, updateGoal, deleteGoal } = useFinance();
+  const { goals, banks, addGoal, updateGoal, deleteGoal, addTransaction } = useFinance();
   const [activeTab, setActiveTab] = useState<'metas' | 'extrato'>('metas');
   const [isAdding, setIsAdding] = useState(false);
   const [formData, setFormData] = useState({ name: '', targetAmount: '', currentAmount: '', deadline: '' });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [addingFundsId, setAddingFundsId] = useState<string | null>(null);
   const [fundAmount, setFundAmount] = useState('');
+  const [fundBankId, setFundBankId] = useState('');
+
+  React.useEffect(() => {
+    if (addingFundsId && !fundBankId && banks.length > 0) {
+      setFundBankId(banks[0].id);
+    }
+  }, [addingFundsId, banks, fundBankId]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,6 +63,17 @@ export default function Metas() {
           date: new Date().toISOString(), 
           description: 'Aporte' 
         }];
+        if (fundBankId) {
+          addTransaction({
+            type: 'expense',
+            description: `Aporte na Meta: ${goal.name}`,
+            amount: finalFund,
+            date: new Date().toISOString().split('T')[0],
+            bankId: fundBankId,
+            categoryId: 'metas',
+            status: 'paid'
+          });
+        }
         updateGoal(goal.id, { 
           currentAmount: goal.currentAmount + finalFund,
           history: newHistory
@@ -64,12 +82,13 @@ export default function Metas() {
     }
     setAddingFundsId(null);
     setFundAmount('');
+    setFundBankId('');
   };
 
   const allHistoryEntries = goals.flatMap(g => (g.history || []).map(h => ({ ...h, goalName: g.name }))).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
   return (
-    <div className="p-4 md:p-8 max-w-5xl mx-auto space-y-6">
+    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8">
       <div className="bg-[#20263a] p-5 md:p-6 rounded-2xl border border-slate-700/50 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl md:text-3xl font-bold text-slate-100">Metas</h2>
@@ -148,7 +167,7 @@ export default function Metas() {
                   </div>
                 </div>
                 <div className="bg-[#181d2f] p-4 flex justify-end gap-3 border-t border-slate-700/50">
-                  <button type="button" onClick={() => { setAddingFundsId(null); setFundAmount(''); }} className="px-4 py-2 text-slate-400 hover:text-slate-200 font-medium">Cancelar</button>
+                  <button type="button" onClick={() => { setAddingFundsId(null); setFundAmount(''); setFundBankId(''); }} className="px-4 py-2 text-slate-400 hover:text-slate-200 font-medium">Cancelar</button>
                   <button type="submit" className="px-4 py-2 bg-teal-500 hover:bg-teal-400 text-slate-900 font-bold rounded-lg shadow-lg">Confirmar Aporte</button>
                 </div>
               </form>

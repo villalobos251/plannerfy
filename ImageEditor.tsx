@@ -1,523 +1,192 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
+import { Wallet, TrendingUp, TrendingDown, DollarSign } from 'lucide-react';
+import { useFinance } from '../contexts/FinanceContext';
 
-export type TransactionType = 'income' | 'expense' | 'transfer';
-export type TransactionStatus = 'paid' | 'pending';
+export default function Dashboard() {
+  const [session, setSession] = useState<any>(null);
+  const { transactions, banks, investments, investmentBalance } = useFinance();
 
-export interface Transaction {
-  id: string;
-  type: TransactionType;
-  description: string;
-  amount: number;
-  date: string;
-  bankId: string;
-  categoryId: string;
-  status: TransactionStatus;
-}
-
-export interface Bank {
-  id: string;
-  name: string;
-  balance: number;
-  type: string;
-}
-
-export interface FixedBill {
-  id: string;
-  name: string;
-  amount: number;
-  dueDate: string;
-  status: 'paid' | 'pending';
-}
-
-export interface GoalHistoryEntry {
-  id: string;
-  amount: number;
-  date: string;
-  description: string;
-}
-
-export interface Goal {
-  id: string;
-  name: string;
-  targetAmount: number;
-  currentAmount: number;
-  deadline: string;
-  history?: GoalHistoryEntry[];
-}
-
-export interface Investment {
-  id: string;
-  name: string;
-  investedAmount: number;
-  expectedReturn: number;
-  actualReturn: number;
-  notes: string;
-  date: string;
-  history?: GoalHistoryEntry[];
-}
-
-export interface InvestmentWalletTransaction {
-  id: string;
-  type: 'deposit' | 'withdrawal' | 'investment' | 'return';
-  amount: number;
-  date: string;
-  description: string;
-}
-
-export interface AppSettings {
-
-  email?: string;
-  password?: string;
-  username: string;
-  avatarUrl: string | null;
-}
-
-// default:
-const defaultSettings: AppSettings = {
-  email: '',
-  username: 'Usuário',
-  avatarUrl: null
-};
-
-interface FinanceContextType {
-  transactions: Transaction[];
-  banks: Bank[];
-  fixedBills: FixedBill[];
-  goals: Goal[];
-  investments: Investment[];
-  settings: AppSettings;
-  isAuthenticated: boolean;
-  investmentBalance: number;
-  investmentTransactions: InvestmentWalletTransaction[];
-  addInvestmentTransaction: (t: Omit<InvestmentWalletTransaction, 'id'>) => void;
-  addTransaction: (t: Omit<Transaction, 'id'>) => void;
-  updateTransaction: (id: string, t: Partial<Transaction>) => void;
-  deleteTransaction: (id: string) => void;
-  addBank: (b: Omit<Bank, 'id'>) => void;
-  updateBank: (id: string, b: Partial<Bank>) => void;
-  deleteBank: (id: string) => void;
-  addFixedBill: (fb: Omit<FixedBill, 'id'>) => void;
-  updateFixedBill: (id: string, fb: Partial<FixedBill>) => void;
-  deleteFixedBill: (id: string) => void;
-  addGoal: (g: Omit<Goal, 'id'>) => void;
-  updateGoal: (id: string, g: Partial<Goal>) => void;
-  deleteGoal: (id: string) => void;
-  addInvestment: (inv: Omit<Investment, 'id'>) => void;
-  updateInvestment: (id: string, inv: Partial<Investment>) => void;
-  deleteInvestment: (id: string) => void;
-  isTransactionModalOpen: boolean;
-  setIsTransactionModalOpen: (isOpen: boolean) => void;
-  updateSettings: (s: Partial<AppSettings>) => void;
-  login: (email: string, pass: string) => Promise<boolean>;
-  logout: () => Promise<void>;
-  register: (email: string, pass: string, name: string) => Promise<string | undefined>;
-}
-
-const FinanceContext = createContext<FinanceContextType | undefined>(undefined);
-
-export const useFinance = () => {
-  const context = useContext(FinanceContext);
-  if (!context) throw new Error('useFinance must be used within a FinanceProvider');
-  return context;
-};
-
-const generateId = () => {
-  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
-    return crypto.randomUUID();
-  }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-    const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
-    return v.toString(16);
-  });
-};
-
-export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [dataLoaded, setDataLoaded] = useState(false);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [banks, setBanks] = useState<Bank[]>([]);
-  const [fixedBills, setFixedBills] = useState<FixedBill[]>([]);
-  const [goals, setGoals] = useState<Goal[]>([]);
-  const [investments, setInvestments] = useState<Investment[]>([]);
-  const [settings, setSettings] = useState<AppSettings>(defaultSettings);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [investmentBalance, setInvestmentBalance] = useState<number>(0);
-  const [investmentTransactions, setInvestmentTransactions] = useState<InvestmentWalletTransaction[]>([]);
-  
-  const [isTransactionModalOpen, setIsTransactionModalOpen] = useState(false);
-
-  // Load initial data
   useEffect(() => {
-    const loadUserData = async (userId: string) => {
-      try {
-        const [
-          { data: trans },
-          { data: bks },
-          { data: bills },
-          { data: gls },
-          { data: invs },
-          { data: invTrans }
-        ] = await Promise.all([
-          supabase.from('transactions').select('*').eq('user_id', userId),
-          supabase.from('banks').select('*').eq('user_id', userId),
-          supabase.from('fixed_bills').select('*').eq('user_id', userId),
-          supabase.from('goals').select('*').eq('user_id', userId),
-          supabase.from('investments').select('*').eq('user_id', userId),
-          supabase.from('investment_wallet_transactions').select('*').eq('user_id', userId)
-        ]);
-
-        if (trans) setTransactions(trans.map((t: any) => ({ ...t, bankId: t.bank_id, categoryId: t.category_id })));
-        if (bks) setBanks(bks);
-        if (bills) setFixedBills(bills.map((b: any) => ({ ...b, dueDate: b.due_date })));
-        if (gls) setGoals(gls.map((g: any) => ({ ...g, targetAmount: g.target_amount, currentAmount: g.current_amount })));
-        if (invs) setInvestments(invs.map((i: any) => ({ ...i, investedAmount: i.invested_amount, expectedReturn: i.expected_return, actualReturn: i.actual_return })));
-        if (invTrans) {
-          setInvestmentTransactions(invTrans);
-          let bal = 0;
-          invTrans.forEach((t: any) => {
-            if (t.type === 'deposit' || t.type === 'return') bal += t.amount;
-            else if (t.type === 'withdrawal' || t.type === 'investment') bal -= t.amount;
-          });
-          setInvestmentBalance(bal);
-        }
-
-        const localData = localStorage.getItem(`plannerfy_data_${userId}`);
-        if (localData) {
-          const parsed = JSON.parse(localData);
-          if (parsed.settings) setSettings(parsed.settings);
-        }
-      } catch (e) {
-        console.error("Unexpected Supabase load error", e);
-      }
-    };
-
-    const loadData = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) {
-        setIsAuthenticated(true);
-        await loadUserData(session.user.id);
-      }
-      setDataLoaded(true);
-    };
-    loadData();
-
-    const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (session?.user) {
-         setIsAuthenticated(true);
-         // When user changes, load their specific data
-         await loadUserData(session.user.id);
-         if (!settings.email) {
-            setSettings(prev => ({ ...prev, email: session.user.email || '' }));
-         }
-      } else {
-         setIsAuthenticated(false);
-         // Clear memory state
-         setTransactions([]);
-         setBanks([]);
-         setFixedBills([]);
-         setGoals([]);
-         setInvestments([]);
-         setInvestmentBalance(0);
-         setInvestmentTransactions([]);
-         setSettings(defaultSettings);
-      }
+    // Basic supabase session check
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session);
     });
 
-    return () => {
-      authListener.subscription.unsubscribe();
-    };
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session);
+    });
+
+    return () => subscription.unsubscribe();
   }, []);
 
-  // Save on change
-  useEffect(() => {
-    const saveData = async () => {
-      if (!dataLoaded) return;
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) {
-        const payload = {
-          transactions,
-          banks,
-          fixedBills,
-          goals,
-          investments,
-          investmentBalance,
-          investmentTransactions,
-          settings
-        };
-        
-        // Save to local storage for offline/fast access
-        localStorage.setItem(`plannerfy_data_${session.user.id}`, JSON.stringify(payload));
-        
-        // Save to Supabase for cross-device sync
-        const { error } = await supabase.from('user_data').upsert({ user_id: session.user.id, data: payload }, { onConflict: 'user_id' });
-        if (error) {
-          console.error("Supabase save error:", error.message, error.details);
-        }
-      }
-    };
-    saveData();
-  }, [transactions, banks, fixedBills, goals, investments, investmentBalance, investmentTransactions, settings, dataLoaded]);
+  const totalBalance = useMemo(() => banks.reduce((acc, bank) => acc + bank.balance, 0), [banks]);
+  
+  const currentMonthIncome = useMemo(() => {
+    const now = new Date();
+    return transactions
+      .filter(t => t.type === 'income' && new Date(t.date).getMonth() === now.getMonth() && new Date(t.date).getFullYear() === now.getFullYear())
+      .reduce((acc, t) => acc + t.amount, 0);
+  }, [transactions]);
 
-  const login = async (email: string, pass: string) => {
-    const { error, data } = await supabase.auth.signInWithPassword({ email, password: pass });
-    if (error) {
-       console.error("Login Error:", error.message);
-       throw error;
-    }
-    return true;
-  };
+  const currentMonthExpenses = useMemo(() => {
+    const now = new Date();
+    return transactions
+      .filter(t => t.type === 'expense' && new Date(t.date).getMonth() === now.getMonth() && new Date(t.date).getFullYear() === now.getFullYear())
+      .reduce((acc, t) => acc + t.amount, 0);
+  }, [transactions]);
 
-  const logout = async () => {
-    await supabase.auth.signOut();
-  };
+  const totalInvestments = useMemo(() => {
+    const activeInvestments = investments.reduce((acc, inv) => acc + (inv.investedAmount || 0) + (inv.actualReturn || 0), 0);
+    return activeInvestments + (investmentBalance || 0);
+  }, [investments, investmentBalance]);
 
-  const register = async (email: string, pass: string, name: string) => {
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password: pass,
-      options: {
-        data: { full_name: name, username: name }
-      }
-    });
-    if (error) {
-       console.error("Registration Error:", error.message);
-       if (error.message.includes('rate limit')) {
-           throw new Error("Muitos cadastros recentes. Por favor, tente novamente mais tarde.");
-       }
-       throw error;
-    }
-    
-    if (!data.session) {
-       return "Cadastro realizado com sucesso. Por favor, verifique sua caixa de entrada e confirme seu e-mail para poder acessar a plataforma!";
-    }
-  };
+  // Simplify chart data generation for the current year
+  const chartData = useMemo(() => {
+    const data = [];
+    const months = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+    const currentYear = new Date().getFullYear();
 
-  const updateSettings = (s: Partial<AppSettings>) => {
-    setSettings(prev => ({ ...prev, ...s }));
-  };
-
-  const addInvestmentTransaction = async (t: Omit<InvestmentWalletTransaction, 'id'>) => {
-    const newTx = { ...t, id: generateId() };
-    setInvestmentTransactions(prev => [newTx, ...prev]);
-    
-    if (t.type === 'deposit' || t.type === 'return') {
-      setInvestmentBalance(prev => prev + t.amount);
-    } else if (t.type === 'withdrawal' || t.type === 'investment') {
-      setInvestmentBalance(prev => prev - t.amount);
-    }
-
-    const { data: { session } } = await supabase.auth.getSession();
-    if (session?.user) {
-      await supabase.from('investment_wallet_transactions').insert({
-        id: newTx.id,
-        type: newTx.type,
-        amount: newTx.amount,
-        date: newTx.date,
-        description: newTx.description,
-        user_id: session.user.id
+    for (let i = 0; i < 12; i++) {
+      const monthTransactions = transactions.filter(t => {
+        const d = new Date(t.date);
+        return d.getMonth() === i && d.getFullYear() === currentYear;
       });
-    }
-  };
 
-  // Actions
-  const addTransaction = async (t: Omit<Transaction, 'id'>) => {
-    const newT = { ...t, id: generateId() };
-    setTransactions(prev => [...prev, newT]);
-    
-    if (t.bankId) {
-      setBanks(prev => prev.map(b => {
-        if (b.id === t.bankId) {
-          const change = t.type === 'income' ? t.amount : (t.type === 'expense' ? -t.amount : 0);
-          return { ...b, balance: b.balance + change };
-        }
-        return b;
-      }));
-    }
+      const income = monthTransactions.filter(t => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
+      const expenses = monthTransactions.filter(t => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
 
-    const { data: { session } } = await supabase.auth.getSession();
-    if (session?.user) {
-      await supabase.from('transactions').insert({
-        id: newT.id, type: newT.type, description: newT.description, amount: newT.amount,
-        date: newT.date, bank_id: newT.bankId, category_id: newT.categoryId, status: newT.status,
-        user_id: session.user.id
-      });
-      if (t.bankId) {
-        const bank = banks.find(b => b.id === t.bankId);
-        if (bank) {
-          const change = t.type === 'income' ? t.amount : (t.type === 'expense' ? -t.amount : 0);
-          await supabase.from('banks').update({ balance: bank.balance + change }).eq('id', t.bankId);
-        }
+      if (income > 0 || expenses > 0 || i <= new Date().getMonth()) {
+        data.push({ name: months[i], income, expenses });
       }
     }
-  };
+    return data.length > 0 ? data : [{ name: months[new Date().getMonth()], income: 0, expenses: 0 }];
+  }, [transactions]);
 
-  const updateTransaction = async (id: string, t: Partial<Transaction>) => {
-    setTransactions(prev => prev.map(item => item.id === id ? { ...item, ...t } : item));
-    const updatePayload: any = {};
-    if (t.type !== undefined) updatePayload.type = t.type;
-    if (t.description !== undefined) updatePayload.description = t.description;
-    if (t.amount !== undefined) updatePayload.amount = t.amount;
-    if (t.date !== undefined) updatePayload.date = t.date;
-    if (t.bankId !== undefined) updatePayload.bank_id = t.bankId;
-    if (t.categoryId !== undefined) updatePayload.category_id = t.categoryId;
-    if (t.status !== undefined) updatePayload.status = t.status;
-    await supabase.from('transactions').update(updatePayload).eq('id', id);
-  };
-
-  const deleteTransaction = async (id: string) => {
-    const t = transactions.find(tx => tx.id === id);
-    if (t && t.bankId) {
-      setBanks(prev => prev.map(b => {
-        if (b.id === t.bankId) {
-          const change = t.type === 'income' ? -t.amount : (t.type === 'expense' ? t.amount : 0);
-          return { ...b, balance: b.balance + change };
-        }
-        return b;
-      }));
-    }
-    setTransactions(prev => prev.filter(item => item.id !== id));
-    await supabase.from('transactions').delete().eq('id', id);
-    if (t && t.bankId) {
-       const bank = banks.find(b => b.id === t.bankId);
-       if (bank) {
-          const change = t.type === 'income' ? -t.amount : (t.type === 'expense' ? t.amount : 0);
-          await supabase.from('banks').update({ balance: bank.balance + change }).eq('id', t.bankId);
-       }
-    }
-  };
-
-  const addBank = async (b: Omit<Bank, 'id'>) => {
-    const newB = { ...b, id: generateId() };
-    setBanks(prev => [...prev, newB]);
-    const { data: { session } } = await supabase.auth.getSession();
-    if (session?.user) {
-      await supabase.from('banks').insert({
-        id: newB.id,
-        name: newB.name,
-        balance: newB.balance,
-        type: newB.type,
-        user_id: session.user.id
-      });
-    }
-  };
-  const updateBank = async (id: string, b: Partial<Bank>) => {
-    setBanks(prev => prev.map(item => item.id === id ? { ...item, ...b } : item));
-    const payload: any = {};
-    if (b.name !== undefined) payload.name = b.name;
-    if (b.balance !== undefined) payload.balance = b.balance;
-    if (b.type !== undefined) payload.type = b.type;
-    await supabase.from('banks').update(payload).eq('id', id);
-  };
-  const deleteBank = async (id: string) => {
-    setBanks(prev => prev.filter(item => item.id !== id));
-    await supabase.from('banks').delete().eq('id', id);
-  };
-
-  const addFixedBill = async (fb: Omit<FixedBill, 'id'>) => {
-    const newFb = { ...fb, id: generateId() };
-    setFixedBills(prev => [...prev, newFb]);
-    const { data: { session } } = await supabase.auth.getSession();
-    if (session?.user) {
-      await supabase.from('fixed_bills').insert({
-        id: newFb.id,
-        name: newFb.name,
-        amount: newFb.amount,
-        due_date: newFb.dueDate,
-        status: newFb.status,
-        user_id: session.user.id
-      });
-    }
-  };
-  const updateFixedBill = async (id: string, fb: Partial<FixedBill>) => {
-    setFixedBills(prev => prev.map(item => item.id === id ? { ...item, ...fb } : item));
-    const updatePayload: any = {};
-    if (fb.name !== undefined) updatePayload.name = fb.name;
-    if (fb.amount !== undefined) updatePayload.amount = fb.amount;
-    if (fb.status !== undefined) updatePayload.status = fb.status;
-    if (fb.dueDate !== undefined) updatePayload.due_date = fb.dueDate;
-    await supabase.from('fixed_bills').update(updatePayload).eq('id', id);
-  };
-  const deleteFixedBill = async (id: string) => {
-    setFixedBills(prev => prev.filter(item => item.id !== id));
-    await supabase.from('fixed_bills').delete().eq('id', id);
-  };
-
-  const addGoal = async (g: Omit<Goal, 'id'>) => {
-    const newG = { ...g, id: generateId() };
-    setGoals(prev => [...prev, newG]);
-    const { data: { session } } = await supabase.auth.getSession();
-    if (session?.user) {
-      await supabase.from('goals').insert({
-        id: newG.id,
-        name: newG.name,
-        target_amount: newG.targetAmount,
-        current_amount: newG.currentAmount,
-        deadline: newG.deadline,
-        user_id: session.user.id
-      });
-    }
-  };
-  const updateGoal = async (id: string, g: Partial<Goal>) => {
-    setGoals(prev => prev.map(item => item.id === id ? { ...item, ...g } : item));
-    const updatePayload: any = {};
-    if (g.name !== undefined) updatePayload.name = g.name;
-    if (g.deadline !== undefined) updatePayload.deadline = g.deadline;
-    if (g.targetAmount !== undefined) updatePayload.target_amount = g.targetAmount;
-    if (g.currentAmount !== undefined) updatePayload.current_amount = g.currentAmount;
-    await supabase.from('goals').update(updatePayload).eq('id', id);
-  };
-  const deleteGoal = async (id: string) => {
-    setGoals(prev => prev.filter(item => item.id !== id));
-    await supabase.from('goals').delete().eq('id', id);
-  };
-
-  const addInvestment = async (inv: Omit<Investment, 'id'>) => {
-    const newInv = { ...inv, id: generateId() };
-    setInvestments(prev => [...prev, newInv]);
-    const { data: { session } } = await supabase.auth.getSession();
-    if (session?.user) {
-      await supabase.from('investments').insert({
-        id: newInv.id,
-        name: newInv.name,
-        invested_amount: newInv.investedAmount,
-        expected_return: newInv.expectedReturn,
-        actual_return: newInv.actualReturn,
-        notes: newInv.notes,
-        date: newInv.date,
-        user_id: session.user.id
-      });
-    }
-  };
-  const updateInvestment = async (id: string, inv: Partial<Investment>) => {
-    setInvestments(prev => prev.map(item => item.id === id ? { ...item, ...inv } : item));
-    const updatePayload: any = {};
-    if (inv.name !== undefined) updatePayload.name = inv.name;
-    if (inv.notes !== undefined) updatePayload.notes = inv.notes;
-    if (inv.date !== undefined) updatePayload.date = inv.date;
-    if (inv.investedAmount !== undefined) updatePayload.invested_amount = inv.investedAmount;
-    if (inv.expectedReturn !== undefined) updatePayload.expected_return = inv.expectedReturn;
-    if (inv.actualReturn !== undefined) updatePayload.actual_return = inv.actualReturn;
-    await supabase.from('investments').update(updatePayload).eq('id', id);
-  };
-  const deleteInvestment = async (id: string) => {
-    setInvestments(prev => prev.filter(item => item.id !== id));
-    await supabase.from('investments').delete().eq('id', id);
-  };
+  const formatCurrency = (val: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val);
 
   return (
-    <FinanceContext.Provider value={{
-      transactions, banks, fixedBills, goals, investments,
-      settings, isAuthenticated,
-      addTransaction, updateTransaction, deleteTransaction,
-      addBank, updateBank, deleteBank,
-      addFixedBill, updateFixedBill, deleteFixedBill,
-      addGoal, updateGoal, deleteGoal,
-      addInvestment, updateInvestment, deleteInvestment,
-      investmentBalance, investmentTransactions, addInvestmentTransaction,
-      isTransactionModalOpen, setIsTransactionModalOpen,
-      updateSettings, login, logout, register
-    }}>
-      {children}
-    </FinanceContext.Provider>
+    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+        <div>
+          <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-100">Visão Geral</h2>
+          <p className="text-slate-400 mt-1 text-sm md:text-base">Bem-vindo ao Plannerfy. Seu controle financeiro em um só lugar.</p>
+        </div>
+        {/* Only a placeholder status since anon key might be empty */}
+        <div className="text-xs md:text-sm font-medium px-4 py-2 bg-[#20263a] border border-slate-700/50 rounded-full shadow-sm text-slate-300 flex items-center gap-2 w-full md:w-auto">
+          <div className={`w-2 h-2 rounded-full ${session ? 'bg-teal-400' : 'bg-amber-500'}`}></div>
+          {session ? 'Conectado' : 'Modo Offline (Local)'}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
+        <div className="bg-[#20263a] p-5 md:p-6 rounded-2xl border border-slate-700/50 shadow-sm flex flex-col justify-between">
+          <div className="flex justify-between items-start">
+            <p className="text-sm font-medium text-slate-400">Saldo Atual</p>
+            <div className="p-2 bg-blue-500/10 text-blue-400 rounded-lg">
+              <Wallet size={20} />
+            </div>
+          </div>
+          <div>
+            <h3 className="text-xl md:text-2xl font-bold text-slate-100 mt-4">{formatCurrency(totalBalance)}</h3>
+            <p className="text-sm text-slate-400 mt-1">
+              Todas as contas
+            </p>
+          </div>
+        </div>
+
+        <div className="bg-[#20263a] p-5 md:p-6 rounded-2xl border border-slate-700/50 shadow-sm flex flex-col justify-between">
+          <div className="flex justify-between items-start">
+            <p className="text-sm font-medium text-slate-400">Receitas (Mês)</p>
+            <div className="p-2 bg-teal-500/10 text-teal-400 rounded-lg">
+              <TrendingUp size={20} />
+            </div>
+          </div>
+          <div>
+            <h3 className="text-xl md:text-2xl font-bold text-slate-100 mt-4">{formatCurrency(currentMonthIncome)}</h3>
+          </div>
+        </div>
+
+        <div className="bg-[#20263a] p-5 md:p-6 rounded-2xl border border-slate-700/50 shadow-sm flex flex-col justify-between">
+          <div className="flex justify-between items-start">
+            <p className="text-sm font-medium text-slate-400">Despesas (Mês)</p>
+            <div className="p-2 bg-red-500/10 text-red-400 rounded-lg">
+              <TrendingDown size={20} />
+            </div>
+          </div>
+          <div>
+            <h3 className="text-xl md:text-2xl font-bold text-slate-100 mt-4">{formatCurrency(currentMonthExpenses)}</h3>
+          </div>
+        </div>
+
+        <div className="bg-[#20263a] p-5 md:p-6 rounded-2xl border border-slate-700/50 shadow-sm flex flex-col justify-between">
+          <div className="flex justify-between items-start">
+            <p className="text-sm font-medium text-slate-400">Investimentos</p>
+            <div className="p-2 bg-purple-500/10 text-purple-400 rounded-lg">
+              <DollarSign size={20} />
+            </div>
+          </div>
+          <div>
+            <h3 className="text-xl md:text-2xl font-bold text-slate-100 mt-4">{formatCurrency(totalInvestments)}</h3>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6">
+        <div className="bg-[#20263a] p-4 md:p-6 rounded-2xl border border-slate-700/50 shadow-sm">
+          <h3 className="text-base md:text-lg font-bold text-slate-100 mb-4 md:mb-6">Fluxo de Caixa</h3>
+          <div className="h-64 md:h-72 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="colorIncome" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#2dd4bf" stopOpacity={0.3}/>
+                    <stop offset="95%" stopColor="#2dd4bf" stopOpacity={0}/>
+                  </linearGradient>
+                  <linearGradient id="colorExpense" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#f87171" stopOpacity={0.3}/>
+                    <stop offset="95%" stopColor="#f87171" stopOpacity={0}/>
+                  </linearGradient>
+                </defs>
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#94a3b8' }} dy={10} />
+                <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#94a3b8' }} tickFormatter={(value) => `${value >= 1000 ? `${value/1000}k` : value}`} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#334155" />
+                <Tooltip 
+                  contentStyle={{ backgroundColor: '#181d2f', borderRadius: '12px', border: '1px solid rgba(51, 65, 85, 0.5)', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+                  itemStyle={{ color: '#f1f5f9' }}
+                  formatter={(value: number) => [formatCurrency(value), '']} 
+                />
+                <Area type="monotone" dataKey="income" name="Receitas" stroke="#2dd4bf" strokeWidth={2} fillOpacity={1} fill="url(#colorIncome)" />
+                <Area type="monotone" dataKey="expenses" name="Despesas" stroke="#f87171" strokeWidth={2} fillOpacity={1} fill="url(#colorExpense)" />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="bg-[#20263a] p-4 md:p-6 rounded-2xl border border-slate-700/50 shadow-sm">
+          <h3 className="text-base md:text-lg font-bold text-slate-100 mb-4 md:mb-6">Receitas vs Despesas</h3>
+          <div className="h-64 md:h-72 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#334155" />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#94a3b8' }} dy={10} />
+                <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#94a3b8' }} tickFormatter={(value) => `${value >= 1000 ? `${value/1000}k` : value}`} />
+                <Tooltip 
+                  cursor={{ fill: '#1e293b' }}
+                  contentStyle={{ backgroundColor: '#181d2f', borderRadius: '12px', border: '1px solid rgba(51, 65, 85, 0.5)', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+                  itemStyle={{ color: '#f1f5f9' }}
+                  formatter={(value: number) => [formatCurrency(value), '']} 
+                />
+                <Bar dataKey="income" name="Receitas" fill="#3b82f6" radius={[4, 4, 0, 0]} maxBarSize={40} />
+                <Bar dataKey="expenses" name="Despesas" fill="#94a3b8" radius={[4, 4, 0, 0]} maxBarSize={40} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+    </div>
   );
-};
+}

@@ -168,6 +168,18 @@ export default function Login() {
                 >
                   Entrar
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    localStorage.setItem('plannerfy_is_authenticated', 'true');
+                    localStorage.setItem('plannerfy_current_user_id', 'guest_user');
+                    window.location.reload();
+                  }}
+                  className="w-full bg-[#20263a] hover:bg-slate-700/50 text-teal-400 font-bold py-3.5 px-4 rounded-xl transition-colors border border-slate-700/50 flex items-center justify-center gap-2 mt-2"
+                >
+                  Acessar Offline (Modo Local)
+                </button>
               </form>
               
               <div className="mt-8 text-center">

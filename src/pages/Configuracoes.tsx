@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { useFinance } from '../contexts/FinanceContext';
 import { Settings, Shield, User, Monitor, Key, Upload, Info, CheckCircle2, AlertCircle, Mail, Trash2 } from 'lucide-react';
+import { motion } from 'motion/react';
 
 export default function Configuracoes() {
   const { settings, updateSettings } = useFinance();
@@ -90,8 +91,18 @@ export default function Configuracoes() {
     }
   };
 
+  const pageVariants = {
+    hidden: { opacity: 0, y: 15 },
+    visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } }
+  };
+
   return (
-    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8">
+    <motion.div 
+      initial="hidden"
+      animate="visible"
+      variants={pageVariants}
+      className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8"
+    >
       <div className="flex items-center gap-3 bg-[#20263a] p-5 md:p-6 rounded-2xl border border-slate-700/50 shadow-sm">
         <Settings className="text-teal-400" size={28} />
         <div>
@@ -264,6 +275,6 @@ export default function Configuracoes() {
           </div>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }

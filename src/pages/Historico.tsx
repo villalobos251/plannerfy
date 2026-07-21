@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useFinance } from '../contexts/FinanceContext';
 import { History as HistoryIcon, ArrowUpRight, ArrowDownRight, RefreshCw, Trash2, Edit2 } from 'lucide-react';
+import { motion } from 'motion/react';
 
 export default function Historico() {
   const { transactions, banks, deleteTransaction, setIsTransactionModalOpen } = useFinance();
@@ -37,8 +38,18 @@ export default function Historico() {
     servicos: 'Serviços'
   };
 
+  const pageVariants = {
+    hidden: { opacity: 0, y: 15 },
+    visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } }
+  };
+
   return (
-    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8">
+    <motion.div 
+      initial="hidden"
+      animate="visible"
+      variants={pageVariants}
+      className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8"
+    >
       <div className="flex flex-col bg-[#20263a] p-5 md:p-6 rounded-2xl border border-slate-700/50 shadow-sm gap-4">
         <div className="flex justify-between items-start md:items-center">
           <div>
@@ -152,6 +163,6 @@ export default function Historico() {
           </table>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }

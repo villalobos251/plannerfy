@@ -22,6 +22,15 @@ export interface Bank {
   type: string;
 }
 
+export interface BankDeposit {
+  id: string;
+  bankId: string;
+  bankName: string;
+  amount: number;
+  date: string;
+  description: string;
+}
+
 export interface FixedBill {
   id: string;
   name: string;
@@ -83,6 +92,8 @@ const defaultSettings: AppSettings = {
 };
 
 interface FinanceContextType {
+  dataLoaded: boolean;
+  session: any;
   transactions: Transaction[];
   banks: Bank[];
   fixedBills: FixedBill[];
@@ -114,6 +125,9 @@ interface FinanceContextType {
   login: (email: string, pass: string) => Promise<boolean>;
   logout: () => Promise<void>;
   register: (email: string, pass: string, name: string) => Promise<string | undefined>;
+  bankDeposits: BankDeposit[];
+  depositBalance: (bankId: string, amount: number, date: string, description: string) => void;
+  deleteBankDeposit: (id: string) => void;
 }
 
 const FinanceContext = createContext<FinanceContextType | undefined>(undefined);
@@ -136,21 +150,45 @@ const generateId = () => {
 
 export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [dataLoaded, setDataLoaded] = useState(false);
+  const [session, setSession] = useState<any>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [banks, setBanks] = useState<Bank[]>([]);
   const [fixedBills, setFixedBills] = useState<FixedBill[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [investments, setInvestments] = useState<Investment[]>([]);
   const [settings, setSettings] = useState<AppSettings>(defaultSettings);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(() => {
+    return localStorage.getItem('plannerfy_is_authenticated') === 'true';
+  });
   const [investmentBalance, setInvestmentBalance] = useState<number>(0);
   const [investmentTransactions, setInvestmentTransactions] = useState<InvestmentWalletTransaction[]>([]);
+  const [bankDeposits, setBankDeposits] = useState<BankDeposit[]>([]);
   
   const [isTransactionModalOpen, setIsTransactionModalOpen] = useState(false);
 
   // Load initial data
   useEffect(() => {
     const loadUserData = async (userId: string) => {
+      // First, load from localStorage so we show the cached data instantly!
+      const localData = localStorage.getItem(`plannerfy_data_${userId}`);
+      if (localData) {
+        try {
+          const parsed = JSON.parse(localData);
+          if (parsed.transactions) setTransactions(parsed.transactions);
+          if (parsed.banks) setBanks(parsed.banks);
+          if (parsed.fixedBills) setFixedBills(parsed.fixedBills);
+          if (parsed.goals) setGoals(parsed.goals);
+          if (parsed.investments) setInvestments(parsed.investments);
+          if (parsed.investmentTransactions) setInvestmentTransactions(parsed.investmentTransactions);
+          if (parsed.investmentBalance !== undefined) setInvestmentBalance(parsed.investmentBalance);
+          if (parsed.settings) setSettings(parsed.settings);
+          if (parsed.bankDeposits) setBankDeposits(parsed.bankDeposits);
+        } catch (localError) {
+          console.error("Error parsing local cached data", localError);
+        }
+      }
+
+      // Then, fetch the latest data from Supabase in the background to update it!
       try {
         const [
           { data: trans },
@@ -208,45 +246,73 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
           setInvestmentBalance(bal);
         }
 
-        const localData = localStorage.getItem(`plannerfy_data_${userId}`);
-        if (localData) {
-          const parsed = JSON.parse(localData);
+        const { data: userDbData } = await supabase.from('user_data').select('data').eq('user_id', userId).maybeSingle();
+        if (userDbData && userDbData.data) {
+          const parsed = userDbData.data;
           if (parsed.settings) setSettings(parsed.settings);
+          if (parsed.bankDeposits) setBankDeposits(parsed.bankDeposits);
         }
       } catch (e) {
-        console.error("Unexpected Supabase load error", e);
+        console.warn("Supabase load error, using cached offline data", e);
       }
     };
 
     const loadData = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) {
-        setIsAuthenticated(true);
-        await loadUserData(session.user.id);
+      try {
+        const { data: { session: currentSession } } = await supabase.auth.getSession();
+        setSession(currentSession);
+        if (currentSession?.user) {
+          setIsAuthenticated(true);
+          localStorage.setItem('plannerfy_is_authenticated', 'true');
+          localStorage.setItem('plannerfy_current_user_id', currentSession.user.id);
+          await loadUserData(currentSession.user.id);
+        } else {
+          // Fallback to local authentication check
+          const isLocalAuth = localStorage.getItem('plannerfy_is_authenticated') === 'true';
+          const localUserId = localStorage.getItem('plannerfy_current_user_id') || 'guest_user';
+          if (isLocalAuth) {
+            setIsAuthenticated(true);
+            await loadUserData(localUserId);
+          }
+        }
+      } catch (e) {
+        // Handle offline auth check
+        const isLocalAuth = localStorage.getItem('plannerfy_is_authenticated') === 'true';
+        const localUserId = localStorage.getItem('plannerfy_current_user_id') || 'guest_user';
+        if (isLocalAuth) {
+          setIsAuthenticated(true);
+          await loadUserData(localUserId);
+        }
       }
       setDataLoaded(true);
     };
     loadData();
 
-    const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (session?.user) {
+    const { data: authListener } = supabase.auth.onAuthStateChange(async (event, currentSession) => {
+      setSession(currentSession);
+      if (currentSession?.user) {
          setIsAuthenticated(true);
+         localStorage.setItem('plannerfy_is_authenticated', 'true');
+         localStorage.setItem('plannerfy_current_user_id', currentSession.user.id);
          // When user changes, load their specific data
-         await loadUserData(session.user.id);
+         await loadUserData(currentSession.user.id);
          if (!settings.email) {
-            setSettings(prev => ({ ...prev, email: session.user.email || '' }));
+            setSettings(prev => ({ ...prev, email: currentSession.user.email || '' }));
          }
       } else {
-         setIsAuthenticated(false);
-         // Clear memory state
-         setTransactions([]);
-         setBanks([]);
-         setFixedBills([]);
-         setGoals([]);
-         setInvestments([]);
-         setInvestmentBalance(0);
-         setInvestmentTransactions([]);
-         setSettings(defaultSettings);
+         const isLocalAuth = localStorage.getItem('plannerfy_is_authenticated') === 'true';
+         if (!isLocalAuth) {
+           setIsAuthenticated(false);
+           // Clear memory state
+           setTransactions([]);
+           setBanks([]);
+           setFixedBills([]);
+           setGoals([]);
+           setInvestments([]);
+           setInvestmentBalance(0);
+           setInvestmentTransactions([]);
+           setSettings(defaultSettings);
+         }
       }
     });
 
@@ -268,31 +334,48 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   useEffect(() => {
     const saveData = async () => {
       if (!dataLoaded) return;
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) {
-        const payload = {
-          transactions,
-          banks,
-          fixedBills,
-          goals,
-          investments,
-          investmentBalance,
-          investmentTransactions,
-          settings
-        };
-        
-        // Save to local storage for offline/fast access
-        localStorage.setItem(`plannerfy_data_${session.user.id}`, JSON.stringify(payload));
-        
-        // Save to Supabase for cross-device sync
-        const { error } = await supabase.from('user_data').upsert({ user_id: session.user.id, data: payload }, { onConflict: 'user_id' });
-        if (error) {
-          console.error("Supabase save error:", error.message, error.details);
+      let currentUserId = 'guest_user';
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user) {
+          currentUserId = session.user.id;
+        } else {
+          currentUserId = localStorage.getItem('plannerfy_current_user_id') || 'guest_user';
         }
+      } catch (e) {
+        currentUserId = localStorage.getItem('plannerfy_current_user_id') || 'guest_user';
+      }
+
+      const payload = {
+        transactions,
+        banks,
+        fixedBills,
+        goals,
+        investments,
+        investmentBalance,
+        investmentTransactions,
+        settings,
+        bankDeposits
+      };
+      
+      // Save to local storage for offline/fast access
+      localStorage.setItem(`plannerfy_data_${currentUserId}`, JSON.stringify(payload));
+      
+      // Try online sync if we have a session
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user) {
+          const { error } = await supabase.from('user_data').upsert({ user_id: session.user.id, data: payload }, { onConflict: 'user_id' });
+          if (error) {
+            console.error("Supabase save error:", error.message, error.details);
+          }
+        }
+      } catch (e) {
+        // Fail silently on offline sync issues
       }
     };
     saveData();
-  }, [transactions, banks, fixedBills, goals, investments, investmentBalance, investmentTransactions, settings, dataLoaded]);
+  }, [transactions, banks, fixedBills, goals, investments, investmentBalance, investmentTransactions, settings, bankDeposits, dataLoaded]);
 
   const login = async (email: string, pass: string) => {
     const { error, data } = await supabase.auth.signInWithPassword({ email, password: pass });
@@ -300,11 +383,22 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
        console.error("Login Error:", error.message);
        throw error;
     }
+    if (data?.session?.user) {
+      localStorage.setItem('plannerfy_is_authenticated', 'true');
+      localStorage.setItem('plannerfy_current_user_id', data.session.user.id);
+    }
     return true;
   };
 
   const logout = async () => {
-    await supabase.auth.signOut();
+    localStorage.removeItem('plannerfy_is_authenticated');
+    localStorage.removeItem('plannerfy_current_user_id');
+    try {
+      await supabase.auth.signOut();
+    } catch (e) {
+      console.warn("Could not sign out of Supabase online", e);
+    }
+    setIsAuthenticated(false);
   };
 
   const register = async (email: string, pass: string, name: string) => {
@@ -449,6 +543,58 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     await supabase.from('banks').delete().eq('id', id);
   };
 
+  const depositBalance = async (bankId: string, amount: number, date: string, description: string) => {
+    const bank = banks.find(b => b.id === bankId);
+    if (!bank) return;
+
+    const newDeposit: BankDeposit = {
+      id: generateId(),
+      bankId,
+      bankName: bank.name,
+      amount,
+      date,
+      description: description || 'Depósito Manual'
+    };
+
+    setBankDeposits(prev => [newDeposit, ...prev]);
+
+    // Update the bank balance locally
+    setBanks(prev => prev.map(b => {
+      if (b.id === bankId) {
+        return { ...b, balance: b.balance + amount };
+      }
+      return b;
+    }));
+
+    // Update bank balance in Supabase
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user) {
+      await supabase.from('banks').update({ balance: bank.balance + amount }).eq('id', bankId);
+    }
+  };
+
+  const deleteBankDeposit = async (id: string) => {
+    const deposit = bankDeposits.find(d => d.id === id);
+    if (!deposit) return;
+
+    setBankDeposits(prev => prev.filter(d => d.id !== id));
+
+    const bank = banks.find(b => b.id === deposit.bankId);
+    if (bank) {
+      setBanks(prev => prev.map(b => {
+        if (b.id === deposit.bankId) {
+          return { ...b, balance: b.balance - deposit.amount };
+        }
+        return b;
+      }));
+
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user) {
+        await supabase.from('banks').update({ balance: bank.balance - deposit.amount }).eq('id', deposit.bankId);
+      }
+    }
+  };
+
   const addFixedBill = async (fb: Omit<FixedBill, 'id'>) => {
     const newFb = { ...fb, id: generateId() };
     setFixedBills(prev => [...prev, newFb]);
@@ -557,6 +703,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   return (
     <FinanceContext.Provider value={{
+      dataLoaded,
+      session,
       transactions, banks, fixedBills, goals, investments,
       settings, isAuthenticated,
       addTransaction, updateTransaction, deleteTransaction,
@@ -566,7 +714,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       addInvestment, updateInvestment, deleteInvestment,
       investmentBalance, investmentTransactions, addInvestmentTransaction,
       isTransactionModalOpen, setIsTransactionModalOpen,
-      updateSettings, login, logout, register
+      updateSettings, login, logout, register,
+      bankDeposits, depositBalance, deleteBankDeposit
     }}>
       {children}
     </FinanceContext.Provider>

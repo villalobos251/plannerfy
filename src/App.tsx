@@ -54,12 +54,16 @@ function Sidebar({ isMobile, onClose }: { isMobile?: boolean, onClose?: () => vo
     <div className={`w-64 bg-[#181d2f] text-slate-300 flex flex-col border-r border-slate-700/50 flex-shrink-0 relative overflow-hidden ${isMobile ? 'h-full shadow-2xl' : ''}`}>
       {/* Logo */}
       <div className="p-6 flex justify-between items-center">
-        <h1 className="text-xl font-bold font-sans flex items-center gap-3 text-teal-400">
+        <Link 
+          to="/" 
+          onClick={handleNavClick}
+          className="text-xl font-bold font-sans flex items-center gap-3 text-teal-400 hover:text-teal-300 transition-colors"
+        >
           <div className="w-8 h-8 bg-teal-500 rounded-lg flex items-center justify-center">
             <span className="text-white text-lg">$</span>
           </div>
           Plannerfy
-        </h1>
+        </Link>
         {isMobile && onClose && (
           <button onClick={onClose} className="p-2 text-slate-400 hover:text-slate-200">
             <X size={20} />
@@ -125,6 +129,21 @@ function Header({ onMenuClick }: { onMenuClick: () => void }) {
   const { settings } = useFinance();
   const [showNotifications, setShowNotifications] = useState(false);
   const [hasNew, setHasNew] = useState(true);
+  const location = useLocation();
+
+  const getTitle = () => {
+    switch (location.pathname) {
+      case '/': return 'Dashboard';
+      case '/bancos': return 'Bancos';
+      case '/contas-fixas': return 'Contas Fixas';
+      case '/metas': return 'Metas';
+      case '/dre': return 'DRE';
+      case '/investir': return 'Investir';
+      case '/historico': return 'Histórico';
+      case '/configuracoes': return 'Configurações';
+      default: return 'Financeiro';
+    }
+  };
 
   const messageOfTheDay = useMemo(() => {
     const messages = [
@@ -201,7 +220,7 @@ function Header({ onMenuClick }: { onMenuClick: () => void }) {
         <button onClick={onMenuClick} className="md:hidden p-2 text-slate-400 hover:text-slate-200 transition-colors">
           <Menu size={24} />
         </button>
-        <h2 className="text-lg font-medium text-slate-100 hidden sm:block">Dashboard</h2>
+        <h2 className="text-lg font-medium text-slate-100 hidden sm:block">{getTitle()}</h2>
       </div>
       
       <div className="flex items-center gap-4 md:gap-6">
@@ -457,8 +476,19 @@ function FloatingActionButton() {
 }
 
 function MainApp() {
-  const { isAuthenticated, setIsTransactionModalOpen } = useFinance();
+  const { dataLoaded, isAuthenticated, setIsTransactionModalOpen } = useFinance();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  if (!dataLoaded) {
+    return (
+      <div className="min-h-screen bg-[#181d2f] flex flex-col items-center justify-center p-4">
+        <div className="w-16 h-16 bg-teal-500 rounded-2xl flex items-center justify-center shadow-lg shadow-teal-500/20 mb-6 animate-bounce">
+          <span className="text-white text-4xl font-bold font-sans">$</span>
+        </div>
+        <div className="text-teal-400 font-sans text-sm tracking-wide animate-pulse">Carregando Plannerfy...</div>
+      </div>
+    );
+  }
 
   if (!isAuthenticated) {
     return <Login />;

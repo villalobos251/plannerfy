@@ -3,6 +3,8 @@ import { useFinance } from '../contexts/FinanceContext';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Download, FileText } from 'lucide-react';
+import { motion } from 'motion/react';
+import { AnimatedCounter } from '../components/AnimatedCounter';
 
 export default function DRE() {
   const { transactions } = useFinance();
@@ -42,8 +44,18 @@ export default function DRE() {
     doc.save('DRE_Plannerfy.pdf');
   };
 
+  const pageVariants = {
+    hidden: { opacity: 0, y: 15 },
+    visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } }
+  };
+
   return (
-    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8">
+    <motion.div 
+      initial="hidden"
+      animate="visible"
+      variants={pageVariants}
+      className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8"
+    >
       <div className="flex flex-col bg-[#20263a] p-5 md:p-6 rounded-2xl border border-slate-700/50 shadow-sm gap-4">
         <div className="flex justify-between items-start md:items-center">
           <div>
@@ -90,25 +102,25 @@ export default function DRE() {
           <div className="flex justify-between items-center py-2">
             <span className="text-slate-300">Receitas</span>
             <span className="font-bold text-teal-400">
-              {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(income)}
+              <AnimatedCounter value={income} />
             </span>
           </div>
           
           <div className="flex justify-between items-center py-2 border-b border-slate-700/50 pb-4">
             <span className="text-slate-300">(-) Despesas</span>
             <span className="font-bold text-red-400">
-              {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(expense)}
+              <AnimatedCounter value={expense} />
             </span>
           </div>
           
           <div className="flex justify-between items-center pt-2">
             <span className="text-lg font-bold text-slate-100">Resultado Líquido</span>
             <span className={`text-xl font-bold ${profit >= 0 ? 'text-teal-400' : 'text-red-400'}`}>
-              {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(profit)}
+              <AnimatedCounter value={profit} />
             </span>
           </div>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }

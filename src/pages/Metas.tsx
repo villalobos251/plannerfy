@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useFinance, Goal } from '../contexts/FinanceContext';
 import { Plus, Target, Trash2, Edit2, TrendingUp, History } from 'lucide-react';
+import { motion } from 'motion/react';
 
 export default function Metas() {
   const { goals, banks, addGoal, updateGoal, deleteGoal, addTransaction } = useFinance();
@@ -87,8 +88,18 @@ export default function Metas() {
 
   const allHistoryEntries = goals.flatMap(g => (g.history || []).map(h => ({ ...h, goalName: g.name }))).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
+  const pageVariants = {
+    hidden: { opacity: 0, y: 15 },
+    visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } }
+  };
+
   return (
-    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8">
+    <motion.div 
+      initial="hidden"
+      animate="visible"
+      variants={pageVariants}
+      className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8"
+    >
       <div className="bg-[#20263a] p-5 md:p-6 rounded-2xl border border-slate-700/50 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl md:text-3xl font-bold text-slate-100">Metas</h2>
@@ -256,6 +267,6 @@ export default function Metas() {
           )}
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }

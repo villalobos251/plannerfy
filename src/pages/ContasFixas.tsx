@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useFinance, FixedBill } from '../contexts/FinanceContext';
 import { Plus, Trash2, Edit2, CheckCircle2, Clock, X } from 'lucide-react';
+import { motion } from 'motion/react';
+import { AnimatedCounter } from '../components/AnimatedCounter';
 
 export default function ContasFixas() {
   const { fixedBills, addFixedBill, updateFixedBill, deleteFixedBill, banks, addTransaction } = useFinance();
@@ -110,8 +112,18 @@ export default function ContasFixas() {
   const totalPaid = fixedBills.filter(b => b.status === 'paid').reduce((acc, bill) => acc + bill.amount, 0);
   const totalPending = fixedBills.filter(b => b.status === 'pending').reduce((acc, bill) => acc + bill.amount, 0);
 
+  const pageVariants = {
+    hidden: { opacity: 0, y: 15 },
+    visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } }
+  };
+
   return (
-    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8">
+    <motion.div 
+      initial="hidden"
+      animate="visible"
+      variants={pageVariants}
+      className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8"
+    >
       <div className="bg-[#20263a] p-5 md:p-6 rounded-2xl border border-slate-700/50 shadow-sm">
         <h2 className="text-2xl md:text-3xl font-bold text-slate-100">Contas Fixas</h2>
         <p className="text-sm md:text-base text-slate-400 mt-1">Gerencie suas despesas recorrentes</p>
@@ -120,15 +132,21 @@ export default function ContasFixas() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-[#20263a] p-4 rounded-xl border border-slate-700/50 shadow-sm flex flex-col justify-between">
           <p className="text-sm font-medium text-slate-400 mb-1">Total Mensal</p>
-          <p className="text-xl md:text-2xl font-bold text-slate-100">{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalAmount)}</p>
+          <p className="text-xl md:text-2xl font-bold text-slate-100">
+            <AnimatedCounter value={totalAmount} />
+          </p>
         </div>
         <div className="bg-[#20263a] p-4 rounded-xl border border-slate-700/50 shadow-sm flex flex-col justify-between">
           <p className="text-sm font-medium text-slate-400 mb-1">Total Pago</p>
-          <p className="text-xl md:text-2xl font-bold text-teal-400">{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalPaid)}</p>
+          <p className="text-xl md:text-2xl font-bold text-teal-400">
+            <AnimatedCounter value={totalPaid} />
+          </p>
         </div>
         <div className="bg-[#20263a] p-4 rounded-xl border border-slate-700/50 shadow-sm flex flex-col justify-between">
           <p className="text-sm font-medium text-slate-400 mb-1">Total Pendente</p>
-          <p className="text-xl md:text-2xl font-bold text-red-400">{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalPending)}</p>
+          <p className="text-xl md:text-2xl font-bold text-red-400">
+            <AnimatedCounter value={totalPending} />
+          </p>
         </div>
       </div>
 
@@ -291,6 +309,6 @@ export default function ContasFixas() {
           </div>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 }

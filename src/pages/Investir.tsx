@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useFinance, Investment } from '../contexts/FinanceContext';
 import { TrendingUp, Plus, Minus, Trash2, Edit2, Percent, History, Wallet } from 'lucide-react';
+import { motion } from 'motion/react';
+import { AnimatedCounter } from '../components/AnimatedCounter';
 
 export default function Investir() {
   const { investments, banks, addInvestment, updateInvestment, deleteInvestment, investmentBalance, investmentTransactions, addInvestmentTransaction, addTransaction } = useFinance();
@@ -167,8 +169,18 @@ export default function Investir() {
 
   const allHistoryEntries = [...walletEntries, ...historyEntries].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
+  const pageVariants = {
+    hidden: { opacity: 0, y: 15 },
+    visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } }
+  };
+
   return (
-    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8">
+    <motion.div 
+      initial="hidden"
+      animate="visible"
+      variants={pageVariants}
+      className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8"
+    >
       <div className="bg-gradient-to-br from-[#20263a] to-[#1a1f33] p-6 rounded-2xl border border-slate-700/50 shadow-lg mb-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative overflow-hidden">
         <div className="absolute top-0 right-0 w-64 h-64 bg-teal-500/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2"></div>
         <div className="relative z-10 flex items-center gap-4">
@@ -178,7 +190,7 @@ export default function Investir() {
           <div>
             <h3 className="text-slate-400 text-sm font-medium mb-1">Saldo Disponível na Carteira</h3>
             <p className="text-3xl lg:text-4xl font-bold text-slate-100">
-              {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(investmentBalance)}
+              <AnimatedCounter value={investmentBalance} />
             </p>
           </div>
         </div>
@@ -355,13 +367,13 @@ export default function Investir() {
                     <div className="bg-[#181d2f] p-4 rounded-xl border border-slate-700/30">
                       <p className="text-xs text-slate-400 mb-1">Investido</p>
                       <p className="text-lg font-bold text-slate-200">
-                        {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(inv.investedAmount)}
+                        <AnimatedCounter value={inv.investedAmount} />
                       </p>
                     </div>
                     <div className="bg-[#181d2f] p-4 rounded-xl border border-slate-700/30">
                       <p className="text-xs text-slate-400 mb-1">Atual</p>
                       <p className="text-lg font-bold text-teal-400">
-                        {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(inv.investedAmount + inv.actualReturn)}
+                        <AnimatedCounter value={inv.investedAmount + inv.actualReturn} />
                       </p>
                     </div>
                   </div>
@@ -433,7 +445,7 @@ export default function Investir() {
           )}
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }
 

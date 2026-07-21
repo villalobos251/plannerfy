@@ -3,25 +3,11 @@ import { supabase } from '../lib/supabase';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
 import { Wallet, TrendingUp, TrendingDown, DollarSign } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
+import { motion } from 'motion/react';
+import { AnimatedCounter } from '../components/AnimatedCounter';
 
 export default function Dashboard() {
-  const [session, setSession] = useState<any>(null);
-  const { transactions, banks, investments, investmentBalance } = useFinance();
-
-  useEffect(() => {
-    // Basic supabase session check
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-    });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-    });
-
-    return () => subscription.unsubscribe();
-  }, []);
+  const { session, transactions, banks, investments, investmentBalance } = useFinance();
 
   const totalBalance = useMemo(() => banks.reduce((acc, bank) => acc + bank.balance, 0), [banks]);
   
@@ -68,9 +54,30 @@ export default function Dashboard() {
 
   const formatCurrency = (val: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val);
 
+  // Animation variants
+  const containerVariants = {
+    hidden: { opacity: 0 },
+    show: {
+      opacity: 1,
+      transition: {
+        staggerChildren: 0.1
+      }
+    }
+  };
+
+  const itemVariants = {
+    hidden: { opacity: 0, y: 20 },
+    show: { opacity: 1, y: 0, transition: { type: 'spring', stiffness: 100, damping: 15 } }
+  };
+
   return (
-    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+    <motion.div 
+      variants={containerVariants}
+      initial="hidden"
+      animate="show"
+      className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8"
+    >
+      <motion.div variants={itemVariants} className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-100">Visão Geral</h2>
           <p className="text-slate-400 mt-1 text-sm md:text-base">Bem-vindo ao Plannerfy. Seu controle financeiro em um só lugar.</p>
@@ -80,9 +87,9 @@ export default function Dashboard() {
           <div className={`w-2 h-2 rounded-full ${session ? 'bg-teal-400' : 'bg-amber-500'}`}></div>
           {session ? 'Conectado' : 'Modo Offline (Local)'}
         </div>
-      </div>
+      </motion.div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
+      <motion.div variants={itemVariants} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
         <div className="bg-[#20263a] p-5 md:p-6 rounded-2xl border border-slate-700/50 shadow-sm flex flex-col justify-between">
           <div className="flex justify-between items-start">
             <p className="text-sm font-medium text-slate-400">Saldo Atual</p>
@@ -91,7 +98,9 @@ export default function Dashboard() {
             </div>
           </div>
           <div>
-            <h3 className="text-xl md:text-2xl font-bold text-slate-100 mt-4">{formatCurrency(totalBalance)}</h3>
+            <h3 className="text-xl md:text-2xl font-bold text-slate-100 mt-4">
+              <AnimatedCounter value={totalBalance} />
+            </h3>
             <p className="text-sm text-slate-400 mt-1">
               Todas as contas
             </p>
@@ -106,7 +115,9 @@ export default function Dashboard() {
             </div>
           </div>
           <div>
-            <h3 className="text-xl md:text-2xl font-bold text-slate-100 mt-4">{formatCurrency(currentMonthIncome)}</h3>
+            <h3 className="text-xl md:text-2xl font-bold text-slate-100 mt-4">
+              <AnimatedCounter value={currentMonthIncome} />
+            </h3>
           </div>
         </div>
 
@@ -118,7 +129,9 @@ export default function Dashboard() {
             </div>
           </div>
           <div>
-            <h3 className="text-xl md:text-2xl font-bold text-slate-100 mt-4">{formatCurrency(currentMonthExpenses)}</h3>
+            <h3 className="text-xl md:text-2xl font-bold text-slate-100 mt-4">
+              <AnimatedCounter value={currentMonthExpenses} />
+            </h3>
           </div>
         </div>
 
@@ -130,12 +143,14 @@ export default function Dashboard() {
             </div>
           </div>
           <div>
-            <h3 className="text-xl md:text-2xl font-bold text-slate-100 mt-4">{formatCurrency(totalInvestments)}</h3>
+            <h3 className="text-xl md:text-2xl font-bold text-slate-100 mt-4">
+              <AnimatedCounter value={totalInvestments} />
+            </h3>
           </div>
         </div>
-      </div>
+      </motion.div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6">
+      <motion.div variants={itemVariants} className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6">
         <div className="bg-[#20263a] p-4 md:p-6 rounded-2xl border border-slate-700/50 shadow-sm">
           <h3 className="text-base md:text-lg font-bold text-slate-100 mb-4 md:mb-6">Fluxo de Caixa</h3>
           <div className="h-64 md:h-72 w-full">
@@ -159,8 +174,8 @@ export default function Dashboard() {
                   itemStyle={{ color: '#f1f5f9' }}
                   formatter={(value: number) => [formatCurrency(value), '']} 
                 />
-                <Area type="monotone" dataKey="income" name="Receitas" stroke="#2dd4bf" strokeWidth={2} fillOpacity={1} fill="url(#colorIncome)" />
-                <Area type="monotone" dataKey="expenses" name="Despesas" stroke="#f87171" strokeWidth={2} fillOpacity={1} fill="url(#colorExpense)" />
+                <Area type="monotone" dataKey="income" name="Receitas" stroke="#2dd4bf" strokeWidth={2} fillOpacity={1} fill="url(#colorIncome)" isAnimationActive={true} animationDuration={1500} animationEasing="ease-out" />
+                <Area type="monotone" dataKey="expenses" name="Despesas" stroke="#f87171" strokeWidth={2} fillOpacity={1} fill="url(#colorExpense)" isAnimationActive={true} animationDuration={1500} animationEasing="ease-out" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -180,13 +195,13 @@ export default function Dashboard() {
                   itemStyle={{ color: '#f1f5f9' }}
                   formatter={(value: number) => [formatCurrency(value), '']} 
                 />
-                <Bar dataKey="income" name="Receitas" fill="#3b82f6" radius={[4, 4, 0, 0]} maxBarSize={40} />
-                <Bar dataKey="expenses" name="Despesas" fill="#94a3b8" radius={[4, 4, 0, 0]} maxBarSize={40} />
+                <Bar dataKey="income" name="Receitas" fill="#3b82f6" radius={[4, 4, 0, 0]} maxBarSize={40} isAnimationActive={true} animationDuration={1500} animationEasing="ease-out" />
+                <Bar dataKey="expenses" name="Despesas" fill="#94a3b8" radius={[4, 4, 0, 0]} maxBarSize={40} isAnimationActive={true} animationDuration={1500} animationEasing="ease-out" />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }
